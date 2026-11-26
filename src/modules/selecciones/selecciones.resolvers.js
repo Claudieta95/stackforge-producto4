@@ -1,83 +1,72 @@
-import { obtenerBD } from "../../config/mongodb.js";
-
-/**
- * Devuelve la colección de selecciones.
- * @returns {import("mongodb").Collection}
- */
-function coleccionSelecciones() {
-  return obtenerBD().collection("selecciones");
-}
+import { Seleccion } from "../../models/Seleccion.js";
 
 /**
  * Comprueba que el identificador sea un entero positivo.
- * @param {number} idIntercambio
- * @throws {Error} Si el identificador no es válido.
  */
 function validarId(idIntercambio) {
   if (!Number.isSafeInteger(idIntercambio) || idIntercambio <= 0) {
-    throw new Error("El identificador debe ser un número entero positivo.");
+    throw new Error(
+      "El identificador debe ser un número entero positivo."
+    );
   }
 }
 
 /**
- * Crea un índice único para impedir selecciones duplicadas.
- * Puede ejecutarse varias veces sin crear índices adicionales.
+ * Inicializa el modelo y sus índices.
  */
 export async function prepararSelecciones() {
-  await coleccionSelecciones().createIndex(
-    { idIntercambio: 1 },
-    { unique: true }
-  );
+  await Seleccion.init();
 }
 
 /**
  * Resolvers GraphQL del módulo de selecciones.
+ * Migrados a Mongoose para el Producto 4.
  */
 export const seleccionesResolvers = {
+
   /**
    * Obtiene todas las selecciones.
-   * @returns {Promise<Array>}
    */
   selecciones: async () => {
-    return coleccionSelecciones()
-      .find({}, { projection: { _id: 0, idIntercambio: 1 } })
+    return Seleccion.find({}, {
+      _id: 0,
+      idIntercambio: 1
+    })
       .sort({ idIntercambio: 1 })
-      .toArray();
+      .lean();
   },
 
   /**
    * Busca una selección por su identificador.
-   * @param {{idIntercambio: number}} args
    */
   seleccion: async ({ idIntercambio }) => {
     validarId(idIntercambio);
 
-    return coleccionSelecciones().findOne(
+    return Seleccion.findOne(
       { idIntercambio },
-      { projection: { _id: 0, idIntercambio: 1 } }
-    );
+      { _id: 0, idIntercambio: 1 }
+    ).lean();
   },
 
   /**
    * Guarda una selección sin generar duplicados.
-   * @param {{idIntercambio: number}} args
    */
   guardarSeleccion: async ({ idIntercambio }) => {
     validarId(idIntercambio);
 
-    const coleccion = coleccionSelecciones();
-
     try {
-      await coleccion.updateOne(
+      await Seleccion.updateOne(
         { idIntercambio },
         { $setOnInsert: { idIntercambio } },
-        { upsert: true }
+        {
+          upsert: true,
+          runValidators: true
+        }
       );
     } catch (error) {
       if (error.code !== 11000) {
         throw error;
       }
-      // Si otra petición insertó el mismo ID, ya está guardado.
     }
 
     return { idIntercambio };
@@ -85,13 +74,11 @@ export const seleccionesResolvers = {
 
   /**
    * Elimina una selección.
-   * @param {{idIntercambio: number}} args
-   * @returns {Promise<boolean>}
    */
   eliminarSeleccion: async ({ idIntercambio }) => {
     validarId(idIntercambio);
 
-    const resultado = await coleccionSelecciones().deleteOne({
+    const resultado = await Seleccion.deleteOne({
       idIntercambio
     });
 

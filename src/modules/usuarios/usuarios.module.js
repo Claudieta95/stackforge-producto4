@@ -1,270 +1,211 @@
-import { obtenerBD } from "../../config/mongodb.js";
-import bcrypt from "bcryptjs";
-import { ObjectId } from "mongodb";
+import mongoose from "mongoose";
+import { Usuario } from "../../models/Usuario.js";
+
+/**
+ * Devuelve los datos públicos del usuario
+ * sin incluir su contraseña.
+ */
+function datosPublicos(usuario) {
+  return {
+    id: usuario._id.toString(),
+    nombre: usuario.nombre,
+    email: usuario.email
+  };
+}
+
+/**
+ * Comprueba que el identificador sea válido.
+ */
+function validarId(id) {
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    throw new Error(
+      "El identificador del usuario no es válido."
+    );
+  }
+}
+
+/**
+ * Gestiona los errores de correos duplicados.
+ */
+function gestionarError(error) {
+  if (error.code === 11000) {
+    throw new Error(
+      "Ya existe un usuario con este correo electrónico."
+    );
+  }
+
+  throw error;
+}
 
 /**
  * Módulo GraphQL para la gestión de usuarios.
- * Define los tipos, consultas, mutaciones y resolvers.
+ * Migrado a Mongoose para el Producto 4.
  */
-
 export const usuariosModulo = {
-    tipos: [
+  tipos: [
     `
     type Usuario {
-        id: ID!
-        nombre: String!
-        email: String!
+      id: ID!
+      nombre: String!
+      email: String!
     }
+
     input CrearUsuarioInput {
-        nombre: String!
-        email: String!
-        password: String!
+      nombre: String!
+      email: String!
+      password: String!
     }
+
     input ActualizarUsuarioInput {
-        nombre: String
-        email: String
-        password: String
+      nombre: String
+      email: String
+      password: String
     }
     `
-    ],
-    consultas: [
-        "usuarios: [Usuario!]!",
-        "usuario(email: String!): Usuario"
-    ],
-    mutaciones: [
-        "crearUsuario(input: CrearUsuarioInput!): Usuario!",
-        "actualizarUsuario(id: ID!, input: ActualizarUsuarioInput!): Usuario",
-        "eliminarUsuario(id: ID!): Boolean!"
-    ],
+  ],
 
-    resolvers: {
-        usuarios: async () => {
-            const db = obtenerBD();
+  consultas: [
+    "usuarios: [Usuario!]!",
+    "usuario(email: String!): Usuario"
+  ],
 
-            const usuarios = await db
-                .collection("usuarios")
-                .find({})
-                .toArray();
+  mutaciones: [
+    "crearUsuario(input: CrearUsuarioInput!): Usuario!",
+    "actualizarUsuario(id: ID!, input: ActualizarUsuarioInput!): Usuario",
+    "eliminarUsuario(id: ID!): Boolean!"
+  ],
 
-            return usuarios.map((usuario) => ({
-                id: usuario._id.toString(),
-                nombre: usuario.nombre,
-                email: usuario.email
-            }));
-        },
+  resolvers: {
 
-        usuario: async ({ email }) => {
-            const db = obtenerBD();
+    /**
+     * Obtiene todos los usuarios sin sus contraseñas.
+     */
+    usuarios: async () => {
+      const usuarios = await Usuario.find()
+        .select("nombre email")
+        .lean();
 
-            // Buscar el usuario por su correo electrónico
-            const usuario = await db.collection("usuarios").findOne({
-                email: email.trim().toLowerCase()
-            });
+      return usuarios.map(datosPublicos);
+    },
 
-            // Si no existe, devolver null
-            if (!usuario) {
-                return null;
-            }
+    /**
+     * Busca un usuario por su correo electrónico.
+     */
+    usuario: async ({ email }) => {
+      const usuario = await Usuario.findOne({
+        email: email.trim().toLowerCase()
+      })
+        .select("nombre email")
+        .lean();
 
-            // Devolver los datos sin la contraseña
-            return {
-                id: usuario._id.toString(),
-                nombre: usuario.nombre,
-                email: usuario.email
-            };
-        },
+      return usuario ? datosPublicos(usuario) : null;
+    },
 
-        crearUsuario: async ({ input }) => {
-            const db = obtenerBD();
-            const coleccion = db.collection("usuarios");
+    /**
+     * Crea un usuario aplicando las validaciones
+     * y el hook de protección de contraseñas.
+     */
+    crearUsuario: async ({ input }) => {
+      try {
+        const usuario = await Usuario.create({
+          nombre: input.nombre,
+          email: input.email,
+          password: input.password
+        });
 
-            // Garantizar que cada correo electrónico sea único
-            await coleccion.createIndex(
-                { email: 1 },
-                { unique: true },
-                {}
-            );
+        return datosPublicos(usuario);
 
-            const nombre = input.nombre?.trim();
-            const email = input.email?.trim().toLowerCase();
-            const password = input.password;
+      } catch (error) {
+        gestionarError(error);
+      }
+    },
 
-            // Validar los datos obligatorios
-            if (!nombre || !email || !password?.trim()) {
-                throw new Error("Todos los campos son obligatorios.");
-            }
+    /**
+     * Actualiza los datos de un usuario.
+     */
+    actualizarUsuario: async ({ id, input }) => {
+      validarId(id);
 
-            // Validar el formato del correo electrónico
-            const formatoEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const usuario = await Usuario.findById(id)
+        .select("+password");
 
-            if (!formatoEmail.test(email)) {
-                throw new Error("El correo electrónico no es válido.");
-            }
+      if (!usuario) {
+        return null;
+      }
 
-            // Evitar registros con correos duplicados
-            const usuarioExistente = await coleccion.findOne({ email });
+      if (input.nombre !== undefined) {
+        usuario.nombre = input.nombre;
+      }
 
-            if (usuarioExistente) {
-                throw new Error("Ya existe un usuario con este correo electrónico.");
-            }
+      if (input.email !== undefined) {
+        usuario.email = input.email;
+      }
 
-            // Proteger la contraseña
-            const passwordHash = await bcrypt.hash(password, 12);
+      if (input.password !== undefined) {
+        usuario.password = input.password;
+      }
 
-            // Guardar el usuario en MongoDB
-            const resultado = await coleccion.insertOne({
-                nombre,
-                email,
-                password: passwordHash
-            });
+      try {
+        // save() ejecuta las validaciones y el hook
+        // que protege las contraseñas modificadas.
+        await usuario.save();
 
-            // Devolver los datos sin la contraseña
-            return {
-                id: resultado.insertedId.toString(),
-            nombre,
-            email
-            };
-        },
+        return datosPublicos(usuario);
 
-        actualizarUsuario: async ({ id, input }) => {
-            const db = obtenerBD();
-            const coleccion = db.collection("usuarios");
+      } catch (error) {
+        gestionarError(error);
+      }
+    },
 
-            // Validar el identificador
-            if (!ObjectId.isValid(id)) {
-                throw new Error("El identificador del usuario no es válido.");
-            }
+    /**
+     * Elimina un usuario por su identificador.
+     */
+    eliminarUsuario: async ({ id }) => {
+      validarId(id);
 
-            const _id = new ObjectId(id);
+      const resultado = await Usuario.deleteOne({
+        _id: id
+      });
 
-            // Comprobar que el usuario existe
-            const usuario = await coleccion.findOne({ _id });
-
-            if (!usuario) {
-                return null;
-            }
-
-            const cambios = {};
-
-            // Actualizar el nombre
-            if (input.nombre !== undefined) {
-                const nombre = input.nombre?.trim();
-
-                if (!nombre) {
-                    throw new Error("El nombre no puede estar vacío.");
-                }
-
-                cambios.nombre = nombre;
-            }
-
-            // Actualizar el correo electrónico
-            if (input.email !== undefined) {
-                const email = input.email?.trim().toLowerCase();
-
-                if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                    throw new Error("El correo electrónico no es válido.");
-                }
-
-                cambios.email = email;
-            }
-
-            // Actualizar la contraseña
-            if (input.password !== undefined) {
-                if (!input.password?.trim()) {
-                    throw new Error("La contraseña no puede estar vacía.");
-                }
-
-                cambios.password = await bcrypt.hash(input.password, 12);
-            }
-
-            // Guardar los cambios
-            if (Object.keys(cambios).length > 0) {
-                try {
-                    await coleccion.updateOne(
-                    { _id },
-                    { $set: cambios }
-                    );
-                } catch (error) {
-                    if (error.code === 11000) {
-                    throw new Error("Ya existe un usuario con este correo electrónico.");
-                    }
-
-                    throw error;  
-                }
-            }
-
-            // Obtener el usuario actualizado
-            const actualizado = await coleccion.findOne({ _id });
-
-            return {
-                id: actualizado._id.toString(),
-                nombre: actualizado.nombre,
-                email: actualizado.email
-            };
-        },
-
-        eliminarUsuario: async ({ id }) => {
-            const db = obtenerBD();
-            const coleccion = db.collection("usuarios");
-
-            // Validar el identificador
-            if (!ObjectId.isValid(id)) {
-                throw new Error("El identificador del usuario no es válido.");
-            }
-
-            // Eliminar el usuario de MongoDB
-            const resultado = await coleccion.deleteOne({
-                _id: new ObjectId(id)
-            });
-
-            // Devolver true si se ha eliminado
-            return resultado.deletedCount === 1;
-         }
+      return resultado.deletedCount === 1;
     }
+  }
 };
 
-
 /**
-* Inicializa usuarios de demostración en MongoDB.
-* Solo añade usuarios que todavía no existen.
-* Las contraseñas se almacenan mediante hash.
-*/
+ * Inicializa los usuarios de demostración.
+ * No modifica los usuarios que ya existen.
+ */
 export async function inicializarUsuariosEjemplo() {
-    const db = obtenerBD();
-    const coleccion = db.collection("usuarios");
+  await Usuario.init();
 
-    const usuariosEjemplo = [
-        { nombre: "María", email: "maria@email.com" },
-        { nombre: "Laura", email: "laura@email.com" },
-        { nombre: "Carlos", email: "carlos@email.com" },
-        { nombre: "Pedro", email: "pedro@email.com" }
-    ];
+  const usuariosEjemplo = [
+    { nombre: "María", email: "maria@email.com" },
+    { nombre: "Laura", email: "laura@email.com" },
+    { nombre: "Carlos", email: "carlos@email.com" },
+    { nombre: "Pedro", email: "pedro@email.com" }
+  ];
 
-    // Garantizar correos electrónicos únicos
-    await coleccion.createIndex(
-        { email: 1 },
-        { unique: true },
-        {}
-    );
+  for (const datos of usuariosEjemplo) {
+    const existe = await Usuario.exists({
+      email: datos.email
+    });
 
-    // Contraseña temporal para usuarios de demostración
-    const passwordHash = await bcrypt.hash("1234", 12);
-
-    for (const usuario of usuariosEjemplo) {
-        await coleccion.updateOne(
-            { email: usuario.email },
-            {
-                $setOnInsert: {
-                    nombre: usuario.nombre,
-                    email: usuario.email,
-                    password: passwordHash
-                }
-            },
-            { upsert: true }
-        );
+    if (!existe) {
+      try {
+        await Usuario.create({
+          ...datos,
+          password: "1234"
+        });
+      } catch (error) {
+        if (error.code !== 11000) {
+          throw error;
+        }
+      }
     }
+  }
 
-    console.log("Usuarios de demostración inicializados.");
+  console.log(
+    "Usuarios de demostración inicializados mediante Mongoose."
+  );
 }
-
-    

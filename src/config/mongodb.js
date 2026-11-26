@@ -1,21 +1,15 @@
-import { MongoClient } from "mongodb";
+import mongoose from "mongoose";
 import dns from "node:dns";
 
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
-
-let cliente;
-let baseDatos;
-
 /**
- * Establece la conexión con MongoDB.
- * Reutiliza la conexión para todos los módulos.
- *
- * @returns {Promise<import("mongodb").Db>}
+ * Establece una conexión reutilizable con MongoDB
+ * mediante Mongoose.
  */
 export async function conectarMongoDB() {
-  if (baseDatos) {
-    return baseDatos;
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
   }
 
   const uri = process.env.MONGODB_URI;
@@ -27,43 +21,29 @@ export async function conectarMongoDB() {
     );
   }
 
-  cliente = new MongoClient(uri);
-
   try {
-    await cliente.connect();
-    baseDatos = cliente.db(nombreBD);
-    await baseDatos.command({ ping: 1 });
+    await mongoose.connect(uri, {
+      dbName: nombreBD,
+      maxPoolSize: 10,
+      minPoolSize: 2,
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000
+    });
 
-    console.log("Conexión con MongoDB establecida.");
-    return baseDatos;
+    await mongoose.connection.db.command({ ping: 1 });
+
+    console.log("Conexión con MongoDB mediante Mongoose establecida.");
+
+    return mongoose.connection;
   } catch (error) {
-    await cliente.close();
-    cliente = undefined;
+    await mongoose.disconnect();
     throw error;
   }
-}
-
-/**
- * Devuelve la base de datos conectada.
- *
- * @returns {import("mongodb").Db}
- */
-export function obtenerBD() {
-  if (!baseDatos) {
-    throw new Error("MongoDB todavía no está conectado.");
-  }
-
-  return baseDatos;
 }
 
 /**
  * Cierra la conexión con MongoDB.
  */
 export async function cerrarMongoDB() {
-  if (cliente) {
-    await cliente.close();
-  }
-
-  cliente = undefined;
-  baseDatos = undefined;
+  await mongoose.disconnect();
 }

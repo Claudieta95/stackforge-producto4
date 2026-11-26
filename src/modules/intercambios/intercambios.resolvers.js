@@ -1,256 +1,219 @@
-import { obtenerBD } from "../../config/mongodb.js";
-
-const TIPOS_PERMITIDOS = ["Ofrezco idioma", "Busco idioma"];
-
-/**
- * Devuelve la colección de intercambios en MongoDB.
- * @returns {import("mongodb").Collection}
- */
-function coleccionIntercambios() {
-  return obtenerBD().collection("intercambios");
-}
-
-/**
- * Devuelve la colección de selecciones en MongoDB.
- * @returns {import("mongodb").Collection}
- */
-function coleccionSelecciones() {
-  return obtenerBD().collection("selecciones");
-}
+import { Intercambio } from "../../models/Intercambio.js";
+import { Seleccion } from "../../models/Seleccion.js";
+import { Contador } from "../../models/Contador.js";
 
 /**
  * Comprueba que el identificador sea un entero positivo.
- * @param {number} id
- * @throws {Error} Si el identificador no es válido.
  */
 function validarId(id) {
   if (!Number.isSafeInteger(id) || id <= 0) {
-    throw new Error("El identificador debe ser un número entero positivo.");
+    throw new Error(
+      "El identificador debe ser un número entero positivo."
+    );
   }
 }
 
 /**
- * Valida el formato de un correo electrónico.
- * @param {string} email
- * @throws {Error} Si el email no tiene un formato válido.
- */
-function validarEmail(email) {
-  if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-    throw new Error("El formato del correo electrónico no es válido.");
-  }
-}
-
-/**
- * Valida el formato de fecha YYYY-MM-DD.
- * @param {string} fecha
- * @throws {Error} Si la fecha no es válida.
- */
-function validarFecha(fecha) {
-  if (typeof fecha !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fecha.trim())) {
-    throw new Error("La fecha debe tener el formato YYYY-MM-DD.");
-  }
-}
-
-/**
- * Valida los datos de un intercambio según las reglas del Producto 2.
- * @param {Object} datos
- * @param {boolean} esCreacion - Indica si todos los campos son obligatorios.
- * @throws {Error} Si algún campo incumple las reglas de validación.
- */
-function validarDatosIntercambio(datos, esCreacion = true) {
-  if (!datos || typeof datos !== "object") {
-    throw new Error("Los datos del intercambio son obligatorios.");
-  }
-
-  const { titulo, email, fecha, descripcion, tipo } = datos;
-
-  if (esCreacion) {
-    if (
-      !titulo?.trim() ||
-      !email?.trim() ||
-      !fecha?.trim() ||
-      !descripcion?.trim() ||
-      !TIPOS_PERMITIDOS.includes(tipo)
-    ) {
-      throw new Error("Los datos del intercambio no son válidos.");
-    }
-  }
-
-  if (titulo !== undefined && !titulo.trim()) {
-    throw new Error("El título no puede estar vacío.");
-  }
-
-  if (email !== undefined) {
-    validarEmail(email);
-  }
-
-  if (fecha !== undefined) {
-    validarFecha(fecha);
-  }
-
-  if (descripcion !== undefined && !descripcion.trim()) {
-    throw new Error("La descripción no puede estar vacía.");
-  }
-
-  if (tipo !== undefined && !TIPOS_PERMITIDOS.includes(tipo)) {
-    throw new Error(`El tipo debe ser uno de los siguientes: ${TIPOS_PERMITIDOS.join(", ")}.`);
-  }
-}
-
-/**
- * Genera el siguiente identificador numérico entero positivo único para intercambios.
- * Utiliza una colección auxiliar 'counters' con operación atómica en MongoDB.
- * @returns {Promise<number>}
+ * Genera un identificador numérico único mediante
+ * una operación atómica sobre el contador.
  */
 async function generarSiguienteIdIntercambio() {
-  const resultado = await obtenerBD()
-    .collection("counters")
-    .findOneAndUpdate(
-      { _id: "intercambios" },
-      { $inc: { seq: 1 } },
-      { upsert: true, returnDocument: "after" }
-    );
+  const contador = await Contador.findOneAndUpdate(
+    { _id: "intercambios" },
+    { $inc: { seq: 1 } },
+    {
+      upsert: true,
+      returnDocument: "after"
+    }
+  );
 
-  return resultado.seq;
+  return contador.seq;
 }
 
 /**
- * Crea el índice único sobre el campo id de intercambios y sincroniza el contador.
- * Puede ejecutarse varias veces sin duplicar índices.
+ * Inicializa los índices y sincroniza el contador
+ * con el identificador máximo existente.
  */
 export async function prepararIntercambios() {
-  const coleccion = coleccionIntercambios();
-  await coleccion.createIndex({ id: 1 }, { unique: true });
+  await Intercambio.init();
+  await Contador.init();
 
-  // Sincroniza el contador con el ID máximo existente en la colección
-  const ultimo = await coleccion
-    .find({}, { projection: { _id: 0, id: 1 } })
+  const ultimo = await Intercambio.findOne()
+    .select("id -_id")
     .sort({ id: -1 })
-    .limit(1)
-    .toArray();
+    .lean();
 
-  const maxIdActual = ultimo.length > 0 ? ultimo[0].id : 0;
+  const maxIdActual = ultimo ? ultimo.id : 0;
 
-  await obtenerBD()
-    .collection("counters")
-    .updateOne(
-      { _id: "intercambios" },
-      { $max: { seq: maxIdActual } },
-      { upsert: true }
-    );
+  await Contador.updateOne(
+    { _id: "intercambios" },
+    { $max: { seq: maxIdActual } },
+    { upsert: true }
+  );
 }
 
 /**
  * Resolvers GraphQL del módulo de intercambios.
+ * Migrados a Mongoose para el Producto 4.
  */
 export const intercambiosResolvers = {
+
   /**
-   * Obtiene todos los intercambios ordenados por id ascendente.
-   * @returns {Promise<Array>}
+   * Obtiene estadísticas de los intercambios mediante
+   * una agregación de Mongoose.
    */
-  intercambios: async () => {
-    return coleccionIntercambios()
-      .find({}, { projection: { _id: 0 } })
-      .sort({ id: 1 })
-      .toArray();
+  estadisticasIntercambios: async () => {
+    const resultados = await Intercambio.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          ofertas: {
+            $sum: {
+              $cond: [
+                { $eq: ["$tipo", "Ofrezco idioma"] },
+                1,
+                0
+              ]
+            }
+          },
+          busquedas: {
+            $sum: {
+              $cond: [
+                { $eq: ["$tipo", "Busco idioma"] },
+                1,
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        $project: {
+          _id: 0,
+          total: 1,
+          ofertas: 1,
+          busquedas: 1
+        }
+      }
+    ]);
+
+    return resultados[0] ?? {
+      total: 0,
+      ofertas: 0,
+      busquedas: 0
+    };
   },
 
   /**
-   * Busca un intercambio por su identificador numérico.
-   * @param {{id: number}} args
-   * @returns {Promise<Object|null>}
+   * Obtiene todos los intercambios ordenados por id.
+   */
+  intercambios: async () => {
+    return Intercambio.find({}, { _id: 0 })
+      .sort({ id: 1 })
+      .lean();
+  },
+
+  /**
+   * Busca un intercambio por su identificador.
    */
   intercambio: async ({ id }) => {
     validarId(id);
 
-    return coleccionIntercambios().findOne(
+    return Intercambio.findOne(
       { id },
-      { projection: { _id: 0 } }
-    );
+      { _id: 0 }
+    ).lean();
   },
 
   /**
-   * Crea un nuevo intercambio con identificador numérico único.
-   * @param {{datos: Object}} args
-   * @returns {Promise<Object>}
+   * Crea un intercambio aplicando las validaciones
+   * definidas en el esquema de Mongoose.
    */
   crearIntercambio: async ({ datos }) => {
-    validarDatosIntercambio(datos, true);
-
     const nuevoId = await generarSiguienteIdIntercambio();
-    const nuevoIntercambio = {
-      id: nuevoId,
-      titulo: datos.titulo.trim(),
-      email: datos.email.trim().toLowerCase(),
-      fecha: datos.fecha.trim(),
-      descripcion: datos.descripcion.trim(),
-      tipo: datos.tipo
-    };
 
-    await coleccionIntercambios().insertOne(nuevoIntercambio);
-    return nuevoIntercambio;
+    const nuevoIntercambio = await Intercambio.create({
+      id: nuevoId,
+      titulo: datos.titulo,
+      email: datos.email,
+      fecha: datos.fecha,
+      descripcion: datos.descripcion,
+      tipo: datos.tipo
+    });
+
+    return nuevoIntercambio.toObject();
   },
 
   /**
-   * Actualiza los campos indicados de un intercambio existente.
-   * @param {{id: number, datos: Object}} args
-   * @returns {Promise<Object>}
+   * Actualiza los campos indicados de un intercambio.
    */
   actualizarIntercambio: async ({ id, datos }) => {
     validarId(id);
-    validarDatosIntercambio(datos, false);
 
     const camposActualizar = {};
-    if (datos.titulo !== undefined) camposActualizar.titulo = datos.titulo.trim();
-    if (datos.email !== undefined) camposActualizar.email = datos.email.trim().toLowerCase();
-    if (datos.fecha !== undefined) camposActualizar.fecha = datos.fecha.trim();
-    if (datos.descripcion !== undefined) camposActualizar.descripcion = datos.descripcion.trim();
-    if (datos.tipo !== undefined) camposActualizar.tipo = datos.tipo;
+    const camposPermitidos = [
+      "titulo",
+      "email",
+      "fecha",
+      "descripcion",
+      "tipo"
+    ];
 
-    if (Object.keys(camposActualizar).length === 0) {
-      throw new Error("Debe indicar al menos un campo para actualizar.");
+    for (const campo of camposPermitidos) {
+      if (datos[campo] !== undefined) {
+        camposActualizar[campo] = datos[campo];
+      }
     }
 
-    const actualizado = await coleccionIntercambios().findOneAndUpdate(
+    if (Object.keys(camposActualizar).length === 0) {
+      throw new Error(
+        "Debe indicar al menos un campo para actualizar."
+      );
+    }
+
+    const actualizado = await Intercambio.findOneAndUpdate(
       { id },
       { $set: camposActualizar },
-      { returnDocument: "after", projection: { _id: 0 } }
-    );
+      {
+        returnDocument: "after",
+        runValidators: true
+      }
+    ).lean();
 
     if (!actualizado) {
-      throw new Error(`No existe ningún intercambio con id ${id}.`);
+      throw new Error(
+        `No existe ningún intercambio con id ${id}.`
+      );
     }
 
     return actualizado;
   },
 
   /**
-   * Elimina un intercambio por su identificador y borra su selección asociada.
-   * @param {{id: number}} args
-   * @returns {Promise<boolean>}
+   * Elimina un intercambio y sus selecciones asociadas.
    */
   eliminarIntercambio: async ({ id }) => {
     validarId(id);
 
-    const resultado = await coleccionIntercambios().deleteOne({ id });
+    const resultado = await Intercambio.deleteOne({ id });
 
     if (resultado.deletedCount === 0) {
       return false;
     }
 
-    // Tarea 10: Eliminar también la selección asociada directamente en MongoDB
-    await coleccionSelecciones().deleteMany({ idIntercambio: id });
+    await Seleccion.deleteMany({
+      idIntercambio: id
+    });
 
     return true;
   },
 
   /**
-   * Inicializa los intercambios de demostración del Producto 2 evitando duplicados.
-   * @returns {Promise<Array>}
+   * Inicializa los intercambios de demostración.
    */
   inicializarIntercambiosEjemplo: async () => {
-    const coleccion = coleccionIntercambios();
-    const total = await coleccion.countDocuments();
+    const total = await Intercambio.countDocuments();
 
     if (total === 0) {
       const ejemplos = [
@@ -272,13 +235,16 @@ export const intercambiosResolvers = {
 
       for (const ejemplo of ejemplos) {
         const id = await generarSiguienteIdIntercambio();
-        await coleccion.insertOne({ id, ...ejemplo });
+
+        await Intercambio.create({
+          id,
+          ...ejemplo
+        });
       }
     }
 
-    return coleccion
-      .find({}, { projection: { _id: 0 } })
+    return Intercambio.find({}, { _id: 0 })
       .sort({ id: 1 })
-      .toArray();
+      .lean();
   }
 };

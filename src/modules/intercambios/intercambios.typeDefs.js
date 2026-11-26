@@ -1,6 +1,7 @@
 /**
  * Definiciones GraphQL del módulo de intercambios.
- * Adaptadas a las operaciones del Producto 2.
+ * Adaptadas al Producto 4 con estadísticas mediante
+ * agregaciones de Mongoose.
  */
 export const intercambiosTypeDefs = {
   tipos: [
@@ -12,6 +13,12 @@ export const intercambiosTypeDefs = {
       fecha: String!
       descripcion: String!
       tipo: String!
+    }
+
+    type EstadisticasIntercambios {
+      total: Int!
+      ofertas: Int!
+      busquedas: Int!
     }
 
     input IntercambioInput {
@@ -34,7 +41,8 @@ export const intercambiosTypeDefs = {
 
   consultas: [
     "intercambios: [Intercambio!]!",
-    "intercambio(id: Int!): Intercambio"
+    "intercambio(id: Int!): Intercambio",
+    "estadisticasIntercambios: EstadisticasIntercambios!"
   ],
 
   mutaciones: [

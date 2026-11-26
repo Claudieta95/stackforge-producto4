@@ -1,30 +1,34 @@
 {
-  "name": "stackforge-producto3",
+  "name": "stackforge-producto4",
   "version": "1.0.0",
   "description": "Plataforma de intercambio de idiomas.",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "certs": "node scripts/generar-certificados.js"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Claudieta95/stackforge-producto3.git"
+    "url": "git+https://github.com/Claudieta95/stackforge-producto4.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/Claudieta95/stackforge-producto3/issues"
+    "url": "https://github.com/Claudieta95/stackforge-producto4/issues"
   },
-  "homepage": "https://github.com/Claudieta95/stackforge-producto3#readme",
+  "homepage": "https://github.com/Claudieta95/stackforge-producto4#readme",
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "graphql": "^17.1.0",
     "graphql-http": "^1.23.1",
-    "mongodb": "^7.8.0"
+    "mongoose": "^9.13.1"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
