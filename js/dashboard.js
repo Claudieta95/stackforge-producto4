@@ -7,7 +7,8 @@ import {
     guardarSeleccion,
     eliminarSeleccion,
     obtenerUsuarioActivo,
-    cerrarSesion
+    cerrarSesion,
+    invalidarCache
 } from "./almacenaje.js";
 
 const disponibles = document.getElementById("lista-intercambios");
@@ -22,8 +23,8 @@ let intercambios = [];
 let selecciones = [];
 
 // Mostrar el usuario activo
-function mostrarUsuarioActivo() {
-    const usuario = obtenerUsuarioActivo();
+async function mostrarUsuarioActivo() {
+    const usuario = await obtenerUsuarioActivo();
 
     usuarioActivo.textContent = usuario ? usuario.nombre : "-no login-";
     enlaceLogin.hidden = Boolean(usuario);
@@ -31,9 +32,9 @@ function mostrarUsuarioActivo() {
 }
 
 // Cerrar sesión
-botonCerrar.addEventListener("click", function() {
-    cerrarSesion();
-    mostrarUsuarioActivo();
+botonCerrar.addEventListener("click", async function() {
+    await cerrarSesion();
+    await mostrarUsuarioActivo();
 });
 
 // Crear una tarjeta
@@ -139,27 +140,52 @@ function prepararZona(contenedor, seleccionar) {
     });
 }
 
-// Cargar los datos de IndexedDB
+// Recargar datos desde GraphQL y pintar el dashboard
+async function recargarDatosDashboard() {
+    intercambios = await obtenerIntercambios();
+
+    const datosGuardados = await obtenerSelecciones();
+    selecciones = datosGuardados.map(
+        seleccion => seleccion.idIntercambio
+    );
+
+    mostrarIntercambios();
+}
+
+// Conectar Socket.IO para recibir cambios en tiempo real
+async function conectarTiempoReal() {
+    if (typeof io === "undefined") return;
+
+    const usuario = await obtenerUsuarioActivo();
+
+    const socket = io({
+        auth: {
+            email: usuario?.email || "invitado",
+            rol: usuario?.rol || "invitado"
+        },
+        reconnection: true,
+        reconnectionAttempts: 5,
+        reconnectionDelay: 1000
+    });
+
+    socket.on("intercambio:actualizado", async () => {
+        invalidarCache();
+        await recargarDatosDashboard();
+        mensaje.textContent = "Dashboard actualizado en tiempo real.";
+    });
+}
+
+// Cargar los datos y activar tiempo real
 async function iniciarDashboard() {
-    mostrarUsuarioActivo();
+    await mostrarUsuarioActivo();
 
     prepararZona(disponibles, false);
     prepararZona(seleccionados, true);
 
     try {
-        // Inicializar intercambios de demostración
         await inicializarIntercambiosEjemplo();
-
-        intercambios = await obtenerIntercambios();
-
-        const datosGuardados = await obtenerSelecciones();
-
-        selecciones = datosGuardados.map(
-            seleccion => seleccion.idIntercambio
-        );
-
-        mostrarIntercambios();
-
+        await recargarDatosDashboard();
+        await conectarTiempoReal();
     } catch (error) {
         console.error(error);
         mensaje.textContent = "Error al cargar los intercambios.";
