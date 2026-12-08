@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Usuario } from "../../models/Usuario.js";
+import bcrypt from "bcryptjs";
 
 /**
  * Devuelve los datos públicos del usuario
@@ -65,17 +66,71 @@ export const usuariosModulo = {
   ],
 
   consultas: [
+    "sesionActual: Usuario",
     "usuarios: [Usuario!]!",
     "usuario(email: String!): Usuario"
   ],
 
   mutaciones: [
+    "cerrarSesion: Boolean!",
+    "login(email: String!, password: String!): Usuario",
     "crearUsuario(input: CrearUsuarioInput!): Usuario!",
     "actualizarUsuario(id: ID!, input: ActualizarUsuarioInput!): Usuario",
     "eliminarUsuario(id: ID!): Boolean!"
   ],
 
   resolvers: {
+    sesionActual: async (_args, { req }) => {
+      const usuarioId = req.session?.usuarioId;
+
+      if (!usuarioId) {
+        return null;
+      }
+
+      const usuario = await Usuario.findById(usuarioId);
+      return usuario ? datosPublicos(usuario) : null;
+    },
+
+    cerrarSesion: async (_args, { req }) => {
+      await new Promise((resolve, reject) => {
+        req.session.destroy((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+
+          resolve();
+        });
+      });
+
+      req.res.clearCookie("stackforge.sid", { path: "/" });
+      return true;
+    },
+
+    login: async ({ email, password }, { req }) => {
+      const usuario = await Usuario.findOne({
+        email: email.trim().toLowerCase()
+        }).select("+password");
+
+      if (!usuario || !(await bcrypt.compare(password, usuario.password))) {
+        return null;
+      }
+
+      await new Promise((resolve, reject) => {
+        req.session.regenerate((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+
+          resolve();
+        });
+      });
+
+      req.session.usuarioId = usuario._id.toString();
+
+      return datosPublicos(usuario);
+    },
 
     /**
      * Obtiene todos los usuarios sin sus contraseñas.

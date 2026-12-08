@@ -13,6 +13,7 @@ import { prepararSelecciones } from "./modules/selecciones/selecciones.resolvers
 import { prepararIntercambios } from "./modules/intercambios/intercambios.resolvers.js";
 import { inicializarUsuariosEjemplo } from "./modules/usuarios/usuarios.module.js";
 import { inicializarSockets, publicarEventoIntercambio } from "./sockets/socketManager.js";
+import session from "express-session";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -25,6 +26,19 @@ const rutaClave = new URL("../certs/localhost-key.pem", import.meta.url);
 const rutaCertificado = new URL("../certs/localhost-cert.pem", import.meta.url);
 
 app.use(express.json());
+
+app.use(session({
+  name: "stackforge.sid",
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    maxAge: 60 * 60 * 1000
+  }
+}));
 
 // Servir archivos estáticos del frontend (HTML, CSS, JS)
 app.use(express.static(raizProyecto));
@@ -53,7 +67,8 @@ app.use("/graphql", (req, res, next) => {
 // Nota: Cuando Anna integre el middleware de sesión/roles, sustituirá o ampliará comprobarAdmin
 app.all("/graphql", createHandler({
   schema,
-  rootValue: root
+  rootValue: root,
+  context: (request) => ({ req: request.raw })
 }));
 
 app.get("/api/estado", (req, res) => {
