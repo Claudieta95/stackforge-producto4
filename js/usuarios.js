@@ -33,7 +33,11 @@ async function mostrarUsuarios() {
     tablaUsuarios.innerHTML = "";
 
     try {
-        const usuarios = await obtenerUsuarios();
+        const usuarioActual = await obtenerUsuarioActivo();
+        const esAdmin = usuarioActual?.rol === "admin";
+        const usuarios = esAdmin
+            ? await obtenerUsuarios()
+            : usuarioActual ? [usuarioActual] : [];
 
         usuarios.forEach(function(usuario) {
             const fila = document.createElement("tr");
@@ -54,7 +58,10 @@ async function mostrarUsuarios() {
             botonBorrar.className = "btn boton-borrar";
             botonBorrar.textContent = "Borrar";
 
-            celdaAcciones.appendChild(botonBorrar);
+            if (esAdmin) {
+                celdaAcciones.appendChild(botonBorrar);
+            }
+
             fila.append(celdaNombre, celdaEmail, celdaPassword, celdaAcciones);
 
             botonBorrar.addEventListener("click", async function() {

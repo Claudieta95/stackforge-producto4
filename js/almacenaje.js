@@ -158,6 +158,7 @@ export async function loguearUsuario(email, password) {
                 id
                 nombre
                 email
+                rol
             }
         }
     `;
@@ -173,6 +174,7 @@ export async function obtenerUsuarioActivo() {
                 id
                 nombre
                 email
+                rol
             }
         }
     `;

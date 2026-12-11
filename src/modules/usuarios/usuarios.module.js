@@ -10,7 +10,8 @@ function datosPublicos(usuario) {
   return {
     id: usuario._id.toString(),
     nombre: usuario.nombre,
-    email: usuario.email
+    email: usuario.email,
+    rol: usuario.rol ?? "usuario"
   };
 }
 
@@ -49,6 +50,7 @@ export const usuariosModulo = {
       id: ID!
       nombre: String!
       email: String!
+      rol: String!
     }
 
     input CrearUsuarioInput {
@@ -135,9 +137,23 @@ export const usuariosModulo = {
     /**
      * Obtiene todos los usuarios sin sus contraseñas.
      */
-    usuarios: async () => {
+    usuarios: async (_args, { req }) => {
+      const usuarioId = req.session?.usuarioId;
+
+      if (!usuarioId) {
+      throw new Error("Debes iniciar sesión.");
+      }
+
+      const usuarioActual = await Usuario.findById(usuarioId)
+        .select("rol")
+        .lean();
+
+      if (usuarioActual?.rol !== "admin") {
+        throw new Error("Solo el administrador puede ver la lista de usuarios.");
+      }
+
       const usuarios = await Usuario.find()
-        .select("nombre email")
+        .select("nombre email rol")
         .lean();
 
       return usuarios.map(datosPublicos);
@@ -146,15 +162,37 @@ export const usuariosModulo = {
     /**
      * Busca un usuario por su correo electrónico.
      */
-    usuario: async ({ email }) => {
-      const usuario = await Usuario.findOne({
-        email: email.trim().toLowerCase()
-      })
-        .select("nombre email")
-        .lean();
+      usuario: async ({ email }, { req }) => {
+        const usuarioId = req.session?.usuarioId;
 
-      return usuario ? datosPublicos(usuario) : null;
-    },
+        if (!usuarioId) {
+          throw new Error("Debes iniciar sesión.");
+        }
+
+        const usuarioActual = await Usuario.findById(usuarioId)
+          .select("nombre email rol")
+          .lean();
+
+        if (!usuarioActual) {
+          throw new Error("Debes iniciar sesión.");
+        }
+
+        const emailBuscado = email.trim().toLowerCase();
+
+        if (usuarioActual.email === emailBuscado) {
+          return datosPublicos(usuarioActual);
+        }
+
+        if (usuarioActual.rol !== "admin") {
+          throw new Error("Solo puedes consultar tu propio perfil.");
+        }
+
+        const usuario = await Usuario.findOne({ email: emailBuscado })
+          .select("nombre email rol")
+          .lean();
+
+        return usuario ? datosPublicos(usuario) : null;
+      },
 
     /**
      * Crea un usuario aplicando las validaciones
@@ -178,8 +216,28 @@ export const usuariosModulo = {
     /**
      * Actualiza los datos de un usuario.
      */
-    actualizarUsuario: async ({ id, input }) => {
+    actualizarUsuario: async ({ id, input }, { req }) => {
       validarId(id);
+
+      const usuarioId = req.session?.usuarioId;
+
+      if (!usuarioId) {
+        throw new Error("Debes iniciar sesión.");
+      }
+
+      const usuarioActual = await Usuario.findById(usuarioId)
+        .select("rol")
+        .lean();
+
+      if (!usuarioActual) {
+        throw new Error("Debes iniciar sesión.");
+      }
+
+      const esSuPerfil = usuarioActual._id.toString() === id.toLowerCase();
+
+      if (!esSuPerfil && usuarioActual.rol !== "admin") {
+        throw new Error("Solo puedes modificar tu propio perfil.");
+      }
 
       const usuario = await Usuario.findById(id)
         .select("+password");
@@ -215,8 +273,22 @@ export const usuariosModulo = {
     /**
      * Elimina un usuario por su identificador.
      */
-    eliminarUsuario: async ({ id }) => {
+    eliminarUsuario: async ({ id }, { req }) => {
       validarId(id);
+
+      const usuarioId = req.session?.usuarioId;
+
+      if (!usuarioId) {
+        throw new Error("Debes iniciar sesión.");
+      }
+
+      const usuarioActual = await Usuario.findById(usuarioId)
+        .select("rol")
+        .lean();
+
+      if (usuarioActual?.rol !== "admin") {
+        throw new Error("Solo el administrador puede eliminar usuarios.");
+      }
 
       const resultado = await Usuario.deleteOne({
         _id: id
