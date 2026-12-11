@@ -23,7 +23,11 @@ async function actualizarInterfaz() {
     let conteoOfrezco = 0;
     let conteoBusco = 0;
 
+    const usuarioActual = await obtenerUsuarioActivo();
+
     listaIntercambios.forEach(intercambio => {
+        const puedeBorrar = usuarioActual?.rol === "admin"
+            || usuarioActual?.email === intercambio.email;
         // Conteo basado en las cadenas validadas en almacenaje.js
         if (intercambio.tipo === "Ofrezco idioma") conteoOfrezco++;
         if (intercambio.tipo === "Busco idioma") conteoBusco++;
@@ -45,7 +49,9 @@ async function actualizarInterfaz() {
                 </span>
             </td>
             <td class="text-center">
-                <button class="btn btn-danger btn-sm px-2 btn-eliminar" data-id="${intercambio.id}">Borrar</button>
+                ${puedeBorrar
+                    ? `<button class="btn btn-danger btn-sm px-2 btn-eliminar" data-id="${intercambio.id}">Borrar</button>`
+                    : ""}
             </td>
         `;
         tablaCuerpo.appendChild(fila);

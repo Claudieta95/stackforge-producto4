@@ -52,7 +52,7 @@ async function ejecutarGraphQL(query, variables = {}, { usarCache = false, clave
     const resultado = await respuesta.json();
 
     if (resultado.errors && resultado.errors.length > 0) {
-        throw new Error(resultado.errors.message);
+        throw new Error(resultado.errors[0].message);
     }
 
     if (usarCache) {

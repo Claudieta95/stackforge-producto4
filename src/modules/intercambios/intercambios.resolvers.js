@@ -1,6 +1,7 @@
 import { Intercambio } from "../../models/Intercambio.js";
 import { Seleccion } from "../../models/Seleccion.js";
 import { Contador } from "../../models/Contador.js";
+import { Usuario } from "../../models/Usuario.js";
 
 /**
  * Comprueba que el identificador sea un entero positivo.
@@ -130,13 +131,27 @@ export const intercambiosResolvers = {
    * Crea un intercambio aplicando las validaciones
    * definidas en el esquema de Mongoose.
    */
-  crearIntercambio: async ({ datos }) => {
+  crearIntercambio: async ({ datos }, { req }) => {
+    const usuarioId = req.session?.usuarioId;
+
+    if (!usuarioId) {
+      throw new Error("Debes iniciar sesión para publicar un intercambio.");
+    }
+
+    const usuarioActual = await Usuario.findById(usuarioId)
+      .select("email")
+      .lean();
+
+    if (!usuarioActual) {
+      throw new Error("Debes iniciar sesión para publicar un intercambio.");
+    }
+
     const nuevoId = await generarSiguienteIdIntercambio();
 
     const nuevoIntercambio = await Intercambio.create({
       id: nuevoId,
       titulo: datos.titulo,
-      email: datos.email,
+      email: usuarioActual.email,
       fecha: datos.fecha,
       descripcion: datos.descripcion,
       tipo: datos.tipo
@@ -148,13 +163,30 @@ export const intercambiosResolvers = {
   /**
    * Actualiza los campos indicados de un intercambio.
    */
-  actualizarIntercambio: async ({ id, datos }) => {
+  actualizarIntercambio: async ({ id, datos }, { req }) => {
     validarId(id);
+
+    const usuarioId = req.session?.usuarioId;
+    if (!usuarioId) {
+      throw new Error("Debes iniciar sesión para editar un intercambio.");
+    }
+
+    const usuarioActual = await Usuario.findById(usuarioId)
+      .select("email rol")
+      .lean();
+
+    if (!usuarioActual) {
+      throw new Error("Debes iniciar sesión para editar un intercambio.");
+    }
+
+    const filtro = { id };
+    if (usuarioActual.rol !== "admin") {
+      filtro.email = usuarioActual.email;
+    }
 
     const camposActualizar = {};
     const camposPermitidos = [
-      "titulo",
-      "email",
+      "titulo",      
       "fecha",
       "descripcion",
       "tipo"
@@ -173,7 +205,7 @@ export const intercambiosResolvers = {
     }
 
     const actualizado = await Intercambio.findOneAndUpdate(
-      { id },
+      filtro,
       { $set: camposActualizar },
       {
         returnDocument: "after",
@@ -183,7 +215,7 @@ export const intercambiosResolvers = {
 
     if (!actualizado) {
       throw new Error(
-        `No existe ningún intercambio con id ${id}.`
+        `El intercambio no existe o no tienes permiso para editarlo.`
       );
     }
 
@@ -193,10 +225,28 @@ export const intercambiosResolvers = {
   /**
    * Elimina un intercambio y sus selecciones asociadas.
    */
-  eliminarIntercambio: async ({ id }) => {
+  eliminarIntercambio: async ({ id }, { req }) => {
     validarId(id);
 
-    const resultado = await Intercambio.deleteOne({ id });
+    const usuarioId = req.session?.usuarioId;
+    if (!usuarioId) {
+      throw new Error("Debes iniciar sesión para eliminar un intercambio.");
+    }
+
+    const usuarioActual = await Usuario.findById(usuarioId)
+      .select("email rol")
+      .lean();
+
+    if (!usuarioActual) {
+      throw new Error("Debes iniciar sesión para eliminar un intercambio.");
+    }
+
+    const filtro = { id };
+    if (usuarioActual.rol !== "admin") {
+      filtro.email = usuarioActual.email;
+    }
+
+    const resultado = await Intercambio.deleteOne(filtro);
 
     if (resultado.deletedCount === 0) {
       return false;
