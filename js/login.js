@@ -12,8 +12,8 @@ const usuarioActivo = document.getElementById("usuarioActivo");
 const botonCerrar = document.getElementById("cerrar-sesion");
 
 // Mostrar el usuario que ha iniciado sesión
-function mostrarSesion() {
-    const usuario = obtenerUsuarioActivo();
+async function mostrarSesion() {
+    const usuario = await obtenerUsuarioActivo();
 
     if (usuario) {
         usuarioActivo.textContent = usuario.nombre;
@@ -25,7 +25,7 @@ function mostrarSesion() {
 }
 
 // Comprobar los datos del formulario
-formulario.addEventListener("submit", function(evento) {
+formulario.addEventListener("submit", async function(evento) {
     evento.preventDefault();
 
     const email = document.getElementById("email").value.trim();
@@ -37,30 +37,37 @@ formulario.addEventListener("submit", function(evento) {
         return;
     }
 
-    const usuario = loguearUsuario(email, password);
+    try {
+        const usuario = await loguearUsuario(email, password);
 
-    if (usuario) {
-        mensaje.textContent = "Inicio de sesión correcto.";
-        mensaje.className = "mt-3 text-success";
-        formulario.reset();
-    } else {
-        mensaje.textContent = "Correo electrónico o contraseña incorrectos.";
+        if (usuario) {
+            mensaje.textContent = "Inicio de sesión correcto.";
+            mensaje.className = "mt-3 text-success";
+            formulario.reset();
+        } else {
+            mensaje.textContent = "Correo electrónico o contraseña incorrectos.";
+            mensaje.className = "mt-3 text-danger";
+        }
+    } catch (error) {
+        mensaje.textContent = error.message || "Error al iniciar sesión.";
         mensaje.className = "mt-3 text-danger";
     }
 
-    mostrarSesion();
+    await mostrarSesion();
 });
 
 // Cerrar la sesión
-botonCerrar.addEventListener("click", function() {
-    cerrarSesion();
+botonCerrar.addEventListener("click", async function() {
+    await cerrarSesion();
 
     formulario.reset();
     mensaje.textContent = "";
 
-    mostrarSesion();
+    await mostrarSesion();
 });
 
 // Inicializar usuarios de ejemplo y comprobar la sesión
-inicializarUsuariosEjemplo();
-mostrarSesion();
+(async () => {
+    await inicializarUsuariosEjemplo();
+    await mostrarSesion();
+})();

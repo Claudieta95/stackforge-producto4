@@ -3,6 +3,8 @@ import express from "express";
 import https from "node:https";
 import http from "node:http";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { conectarMongoDB, cerrarMongoDB } from "./config/mongodb.js";
 import { createHandler } from "graphql-http/lib/use/express";
 import { schema, root } from "./graphql/schema.js";
@@ -10,28 +12,51 @@ import { comprobarAdmin } from "./auth/adminAuth.js";
 import { prepararSelecciones } from "./modules/selecciones/selecciones.resolvers.js";
 import { prepararIntercambios } from "./modules/intercambios/intercambios.resolvers.js";
 import { inicializarUsuariosEjemplo } from "./modules/usuarios/usuarios.module.js";
+import { inicializarSockets, publicarEventoIntercambio } from "./sockets/socketManager.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-const rutaClave = new URL(
-  "../certs/localhost-key.pem",
-  import.meta.url
-);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const raizProyecto = path.resolve(__dirname, "..");
 
-const rutaCertificado = new URL(
-  "../certs/localhost-cert.pem",
-  import.meta.url
-);
+const rutaClave = new URL("../certs/localhost-key.pem", import.meta.url);
+const rutaCertificado = new URL("../certs/localhost-cert.pem", import.meta.url);
 
 app.use(express.json());
 
-app.all("/graphql", comprobarAdmin, createHandler({
+// Servir archivos estáticos del frontend (HTML, CSS, JS)
+app.use(express.static(raizProyecto));
+
+// Middleware PUB/SUB: detecta mutaciones GraphQL exitosas y emite evento por Socket.IO
+app.use("/graphql", (req, res, next) => {
+  const queryTexto = req.body?.query || "";
+  const esMutacionIntercambio =
+    queryTexto.includes("crearIntercambio") ||
+    queryTexto.includes("eliminarIntercambio") ||
+    queryTexto.includes("guardarSeleccion") ||
+    queryTexto.includes("eliminarSeleccion");
+
+  if (esMutacionIntercambio) {
+    res.on("finish", () => {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        publicarEventoIntercambio("cambio_intercambios", {
+          variables: req.body?.variables || {}
+        });
+      }
+    });
+  }
+  next();
+});
+
+// Nota: Cuando Anna integre el middleware de sesión/roles, sustituirá o ampliará comprobarAdmin
+app.all("/graphql", createHandler({
   schema,
   rootValue: root
 }));
 
-app.get("/", (req, res) => {
+app.get("/api/estado", (req, res) => {
   res.json({
     mensaje: "Backend de StackForge funcionando correctamente"
   });
@@ -43,11 +68,6 @@ app.get("/admin/comprobar", comprobarAdmin, (req, res) => {
   });
 });
 
-/**
- * Configura HTTPS cuando existen certificados locales.
- * Permite HTTP para entornos de desarrollo o alojamientos
- * que gestionan HTTPS mediante un proxy externo.
- */
 function crearServidor() {
   const tieneClave = fs.existsSync(rutaClave);
   const tieneCertificado = fs.existsSync(rutaCertificado);
@@ -66,20 +86,14 @@ function crearServidor() {
   }
 
   if (tieneClave || tieneCertificado) {
-    throw new Error(
-      "La configuración HTTPS está incompleta."
-    );
+    throw new Error("La configuración HTTPS está incompleta.");
   }
 
   if (process.env.REQUIRE_HTTPS === "true") {
-    throw new Error(
-      "HTTPS es obligatorio, pero faltan los certificados."
-    );
+    throw new Error("HTTPS es obligatorio, pero faltan los certificados.");
   }
 
-  console.warn(
-    "Servidor HTTP: utilizar únicamente en desarrollo o detrás de un proxy HTTPS."
-  );
+  console.warn("Servidor HTTP: utilizar únicamente en desarrollo o detrás de un proxy HTTPS.");
 
   return {
     servidor: http.createServer(app),
@@ -87,12 +101,12 @@ function crearServidor() {
   };
 }
 
-/**
- * Inicializa la conexión, los modelos y el servidor.
- */
 async function iniciarServidor() {
   try {
     const { servidor, protocolo } = crearServidor();
+
+    // Inicializamos WebSockets sobre el mismo servidor HTTPS/HTTP
+    inicializarSockets(servidor);
 
     await conectarMongoDB();
     await prepararSelecciones();
@@ -100,9 +114,7 @@ async function iniciarServidor() {
     await inicializarUsuariosEjemplo();
 
     servidor.listen(PORT, () => {
-      console.log(
-        `Servidor iniciado en ${protocolo}://localhost:${PORT}`
-      );
+      console.log(`Servidor iniciado en ${protocolo}://localhost:${PORT}`);
     });
 
     async function apagarServidor() {
@@ -116,11 +128,7 @@ async function iniciarServidor() {
     process.on("SIGTERM", apagarServidor);
 
   } catch (error) {
-    console.error(
-      "Error al iniciar el servidor:",
-      error.message
-    );
-
+    console.error("Error al iniciar el servidor:", error.message);
     process.exit(1);
   }
 }

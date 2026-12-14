@@ -157,7 +157,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Comprobación dinámica de sesión del usuario a través del módulo central
     const usuarioActivoContenedor = document.getElementById("usuarioActivo");
     if (usuarioActivoContenedor) {
-        const usuarioLogueado = obtenerUsuarioActivo();
+        const usuarioLogueado = await obtenerUsuarioActivo();
         // Muestra el correo electrónico si existe una sesión activa en localStorage
         usuarioActivoContenedor.textContent = usuarioLogueado ? usuarioLogueado.email : "-no login-";
     }

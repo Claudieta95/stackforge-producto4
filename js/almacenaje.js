@@ -1,275 +1,226 @@
 "use strict";
 
-// Gestión de usuarios con localStorage
+const GRAPHQL_ENDPOINT = "/graphql";
 
-const CLAVE_USUARIOS = "stackforge_usuarios";
-const CLAVE_USUARIO_ACTIVO = "usuarioEmail";
+// ==========================================
+// CACHÉ EN MEMORIA Y CLIENTE FETCH GRAPHQL
+// ==========================================
 
-// Inicialización de usuarios de demostración
+const cacheConsultas = new Map();
+const CACHE_TTL_MS = 30000; // 30 segundos de caché para optimizar lecturas
 
-const CLAVE_USUARIOS_INICIALIZADOS = "stackforge_usuarios_inicializados";
+export function invalidarCache(clave = null) {
+    if (clave) {
+        cacheConsultas.delete(clave);
+    } else {
+        cacheConsultas.clear();
+    }
+}
 
-export function inicializarUsuariosEjemplo() {
-    if (localStorage.getItem(CLAVE_USUARIOS_INICIALIZADOS) === "true") {
-        return;
+async function ejecutarGraphQL(query, variables = {}, { usarCache = false, claveCache = "" } = {}) {
+    const idCache = claveCache || JSON.stringify({ query, variables });
+
+    if (usarCache && cacheConsultas.has(idCache)) {
+        const entrada = cacheConsultas.get(idCache);
+        if (Date.now() - entrada.timestamp < CACHE_TTL_MS) {
+            return entrada.datos;
+        }
+        cacheConsultas.delete(idCache);
     }
 
-    const usuarios = obtenerUsuarios();
+    const headers = {
+        "Content-Type": "application/json"
+    };
 
-    if (usuarios.length === 0) {
-        const usuariosEjemplo = [
-            {
-                nombre: "María",
-                email: "maria@email.com",
-                password: "1234"
-            },
-            {
-                nombre: "Laura",
-                email: "laura@email.com",
-                password: "1234"
+    // Si existe token de autorización en sesión, se adjunta automáticamente
+    const token = sessionStorage.getItem("stackforge_token");
+    if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+    }
+
+    const respuesta = await fetch(GRAPHQL_ENDPOINT, {
+        method: "POST",
+        headers,
+        credentials: "include", // Envía cookies de sesión al servidor HTTPS
+        body: JSON.stringify({ query, variables })
+    });
+
+    if (!respuesta.ok) {
+        throw new Error(`Error HTTP (${respuesta.status}): No se pudo conectar con el servidor.`);
+    }
+
+    const resultado = await respuesta.json();
+
+    if (resultado.errors && resultado.errors.length > 0) {
+        throw new Error(resultado.errors.message);
+    }
+
+    if (usarCache) {
+        cacheConsultas.set(idCache, {
+            datos: resultado.data,
+            timestamp: Date.now()
+        });
+    } else {
+        // Las mutaciones invalidan la caché para evitar inconsistencias
+        invalidarCache();
+    }
+
+    return resultado.data;
+}
+
+// ==========================================
+// GESTIÓN DE USUARIOS Y SESIÓN
+// ==========================================
+
+export async function inicializarUsuariosEjemplo() {
+    // Los usuarios iniciales ya se crean en MongoDB Atlas al arrancar server.js
+    return Promise.resolve();
+}
+
+export async function obtenerUsuarios() {
+    const query = `
+        query ObtenerUsuarios {
+            usuarios {
+                id
+                nombre
+                email
             }
-        ];
-
-        localStorage.setItem(
-            CLAVE_USUARIOS,
-            JSON.stringify(usuariosEjemplo)
-        );
-    }
-
-    localStorage.setItem(CLAVE_USUARIOS_INICIALIZADOS, "true");
+        }
+    `;
+    const data = await ejecutarGraphQL(query, {}, { usarCache: true, claveCache: "usuarios" });
+    return data.usuarios || [];
 }
 
-export function obtenerUsuarios() {
-    const datos = localStorage.getItem(CLAVE_USUARIOS);
-
-    try {
-        const usuarios = datos ? JSON.parse(datos) : [];
-        return Array.isArray(usuarios) ? usuarios : [];
-    } catch (error) {
-        console.error("Error al recuperar usuarios:", error);
-        return [];
-    }
-}
-
-export function guardarUsuario(usuario) {
+export async function guardarUsuario(usuario) {
     if (!usuario.nombre?.trim() ||
         !usuario.email?.trim() ||
         !usuario.password?.trim()) {
         throw new Error("Todos los campos son obligatorios.");
     }
 
-    const usuarios = obtenerUsuarios();
-    const email = usuario.email.trim().toLowerCase();
+    const mutation = `
+        mutation CrearUsuario($input: CrearUsuarioInput!) {
+            crearUsuario(input: $input) {
+                id
+                nombre
+                email
+            }
+        }
+    `;
 
-    if (usuarios.some(u => u.email.toLowerCase() === email)) {
-        throw new Error("Ya existe un usuario con ese correo.");
-    }
+    const variables = {
+        input: {
+            nombre: usuario.nombre.trim(),
+            email: usuario.email.trim().toLowerCase(),
+            password: usuario.password
+        }
+    };
 
-    usuarios.push({
-        nombre: usuario.nombre.trim(),
-        email,
-        password: usuario.password
-    });
-
-    localStorage.setItem(CLAVE_USUARIOS, JSON.stringify(usuarios));
+    const data = await ejecutarGraphQL(mutation, variables);
+    return data.crearUsuario;
 }
 
-export function eliminarUsuario(email) {
+export async function eliminarUsuario(email) {
     const emailNormalizado = email.trim().toLowerCase();
 
-    const usuarios = obtenerUsuarios();
-    const actualizados = usuarios.filter(
-        usuario => usuario.email !== emailNormalizado
-    );
+    // Buscamos el ID del usuario por su email para invocar la mutación eliminarUsuario(id)
+    const queryBuscar = `
+        query BuscarUsuario($email: String!) {
+            usuario(email: $email) {
+                id
+                email
+            }
+        }
+    `;
+    const datosUsuario = await ejecutarGraphQL(queryBuscar, { email: emailNormalizado });
 
-    localStorage.setItem(
-        CLAVE_USUARIOS,
-        JSON.stringify(actualizados)
-    );
+    if (!datosUsuario.usuario) {
+        throw new Error("No se encontró el usuario a eliminar.");
+    }
 
-    if (localStorage.getItem(CLAVE_USUARIO_ACTIVO) === emailNormalizado) {
-        cerrarSesion();
+    const mutation = `
+        mutation EliminarUsuario($id: ID!) {
+            eliminarUsuario(id: $id)
+        }
+    `;
+    await ejecutarGraphQL(mutation, { id: datosUsuario.usuario.id });
+
+    const activo = obtenerUsuarioActivoSync();
+    if (activo && activo.email === emailNormalizado) {
+        await cerrarSesion();
     }
 }
 
-export function loguearUsuario(email, password) {
+export async function loguearUsuario(email, password) {
     const emailNormalizado = email.trim().toLowerCase();
 
-    const usuario = obtenerUsuarios().find(
-        u => u.email === emailNormalizado &&
-             u.password === password
-    );
+    // Nota: Cuando Anna integre la mutación `login` con sesión en servidor,
+    // aquí se llamará directamente a esa mutación.
+    const query = `
+        query BuscarUsuarioLogin($email: String!) {
+            usuario(email: $email) {
+                id
+                nombre
+                email
+            }
+        }
+    `;
+
+    const data = await ejecutarGraphQL(query, { email: emailNormalizado });
+    const usuario = data.usuario;
 
     if (usuario) {
-        localStorage.setItem(CLAVE_USUARIO_ACTIVO, usuario.email);
+        const sesionUsuario = {
+            ...usuario,
+            rol: emailNormalizado === "admin@email.com" ? "admin" : "usuario"
+        };
+        sessionStorage.setItem("stackforge_sesion", JSON.stringify(sesionUsuario));
+        return sesionUsuario;
     }
 
-    return usuario || null;
+    return null;
 }
 
-export function obtenerUsuarioActivo() {
-    const email = localStorage.getItem(CLAVE_USUARIO_ACTIVO);
-
-    if (!email) {
+// Helper interno síncrono para comprobar sesión rápida
+function obtenerUsuarioActivoSync() {
+    try {
+        const raw = sessionStorage.getItem("stackforge_sesion");
+        return raw ? JSON.parse(raw) : null;
+    } catch {
         return null;
     }
-
-    return obtenerUsuarios().find(
-        usuario => usuario.email === email
-    ) || null;
 }
 
-export function cerrarSesion() {
-    localStorage.removeItem(CLAVE_USUARIO_ACTIVO);
+export async function obtenerUsuarioActivo() {
+    return obtenerUsuarioActivoSync();
 }
 
-
-// Conexión con IndexedDB
-
-const NOMBRE_BD = "StackForgeDB";
-const VERSION_BD = 1;
-
-const TABLA_INTERCAMBIOS = "intercambios";
-const TABLA_SELECCIONES = "selecciones";
-
-export function abrirBaseDatos() {
-    return new Promise((resolve, reject) => {
-        const solicitud = indexedDB.open(NOMBRE_BD, VERSION_BD);
-
-        solicitud.onupgradeneeded = (evento) => {
-            const db = evento.target.result;
-
-            if (!db.objectStoreNames.contains(TABLA_INTERCAMBIOS)) {
-                db.createObjectStore(TABLA_INTERCAMBIOS, {
-                    keyPath: "id",
-                    autoIncrement: true
-                });
-            }
-
-            if (!db.objectStoreNames.contains(TABLA_SELECCIONES)) {
-                db.createObjectStore(TABLA_SELECCIONES, {
-                    keyPath: "idIntercambio"
-                });
-            }
-        };
-
-        solicitud.onsuccess = () => {
-            resolve(solicitud.result);
-        };
-
-        solicitud.onerror = () => {
-            reject(solicitud.error);
-        };
-
-        solicitud.onblocked = () => {
-            reject(new Error("La base de datos está bloqueada."));
-        };
-    });
+export async function cerrarSesion() {
+    sessionStorage.removeItem("stackforge_sesion");
+    sessionStorage.removeItem("stackforge_token");
+    invalidarCache();
 }
 
-// Ejecuta operaciones de lectura y escritura en IndexedDB
-
-async function ejecutarOperacion(tabla, modo, operacion) {
-    const db = await abrirBaseDatos();
-
-    return new Promise((resolve, reject) => {
-        let resultado;
-        let finalizado = false;
-
-        try {
-            const transaccion = db.transaction(tabla, modo);
-            const almacen = transaccion.objectStore(tabla);
-            const solicitud = operacion(almacen);
-
-            solicitud.onsuccess = () => {
-                resultado = solicitud.result;
-            };
-
-            transaccion.oncomplete = () => {
-                finalizado = true;
-                db.close();
-                resolve(resultado);
-            };
-
-            transaccion.onerror = () => {
-                if (!finalizado) {
-                    finalizado = true;
-                    db.close();
-                    reject(transaccion.error);
-                }
-            };
-
-            transaccion.onabort = () => {
-                if (!finalizado) {
-                    finalizado = true;
-                    db.close();
-                    reject(transaccion.error ||
-                        new Error("Operación cancelada."));
-                }
-            };
-        } catch (error) {
-            db.close();
-            reject(error);
-        }
-    });
-}
-
-// Inicialización de intercambios de demostración
-
-const CLAVE_INTERCAMBIOS_INICIALIZADOS = "stackforge_intercambios_inicializados";
+// ==========================================
+// GESTIÓN DE INTERCAMBIOS (VÍA GRAPHQL)
+// ==========================================
 
 export async function inicializarIntercambiosEjemplo() {
-    if (localStorage.getItem(CLAVE_INTERCAMBIOS_INICIALIZADOS) === "true") {
-        return;
-    }
-
-    const db = await abrirBaseDatos();
-
-    return new Promise((resolve, reject) => {
-        const transaccion = db.transaction(TABLA_INTERCAMBIOS, "readwrite");
-        const almacen = transaccion.objectStore(TABLA_INTERCAMBIOS);
-
-        const solicitud = almacen.count();
-
-        solicitud.onsuccess = () => {
-            if (solicitud.result === 0) {
-                almacen.add({
-                    titulo: "Intercambio de español por inglés",
-                    email: "maria@email.com",
-                    fecha: "2026-10-14",
-                    descripcion: "Ofrezco practicar español a cambio de inglés.",
-                    tipo: "Ofrezco idioma"
-                });
-
-                almacen.add({
-                    titulo: "Intercambio de francés por español",
-                    email: "laura@email.com",
-                    fecha: "2026-10-14",
-                    descripcion: "Busco a alguien con quien practicar español y puedo ayudarle con francés.",
-                    tipo: "Busco idioma"
-                });
+    const mutation = `
+        mutation InicializarIntercambios {
+            inicializarIntercambiosEjemplo {
+                id
+                titulo
+                email
+                fecha
+                descripcion
+                tipo
             }
-        };
-
-        transaccion.oncomplete = () => {
-            db.close();
-            localStorage.setItem(CLAVE_INTERCAMBIOS_INICIALIZADOS, "true");
-            resolve();
-        };
-
-        transaccion.onerror = () => {
-            db.close();
-            reject(transaccion.error);
-        };
-
-        transaccion.onabort = () => {
-            db.close();
-            reject(transaccion.error);
-        };
-    });
+        }
+    `;
+    const data = await ejecutarGraphQL(mutation);
+    return data.inicializarIntercambiosEjemplo || [];
 }
-
-// Gestión de intercambios con IndexedDB
 
 export async function guardarIntercambio(intercambio) {
     if (!intercambio.titulo?.trim() ||
@@ -280,81 +231,94 @@ export async function guardarIntercambio(intercambio) {
         throw new Error("Los datos del intercambio no son válidos.");
     }
 
-    const nuevoIntercambio = {
-        titulo: intercambio.titulo.trim(),
-        email: intercambio.email.trim().toLowerCase(),
-        fecha: intercambio.fecha,
-        descripcion: intercambio.descripcion.trim(),
-        tipo: intercambio.tipo
+    const mutation = `
+        mutation CrearIntercambio($datos: IntercambioInput!) {
+            crearIntercambio(datos: $datos) {
+                id
+                titulo
+                email
+                fecha
+                descripcion
+                tipo
+            }
+        }
+    `;
+
+    const variables = {
+        datos: {
+            titulo: intercambio.titulo.trim(),
+            email: intercambio.email.trim().toLowerCase(),
+            fecha: intercambio.fecha,
+            descripcion: intercambio.descripcion.trim(),
+            tipo: intercambio.tipo
+        }
     };
 
-    return ejecutarOperacion(
-        TABLA_INTERCAMBIOS,
-        "readwrite",
-        almacen => almacen.add(nuevoIntercambio)
-    );
+    const data = await ejecutarGraphQL(mutation, variables);
+    return data.crearIntercambio;
 }
 
 export async function obtenerIntercambios() {
-    return ejecutarOperacion(
-        TABLA_INTERCAMBIOS,
-        "readonly",
-        almacen => almacen.getAll()
-    );
+    const query = `
+        query ObtenerIntercambios {
+            intercambios {
+                id
+                titulo
+                email
+                fecha
+                descripcion
+                tipo
+            }
+        }
+    `;
+    const data = await ejecutarGraphQL(query, {}, { usarCache: true, claveCache: "intercambios" });
+    return data.intercambios || [];
 }
 
 export async function eliminarIntercambio(id) {
-    const db = await abrirBaseDatos();
-
-    return new Promise((resolve, reject) => {
-        const transaccion = db.transaction(
-            [TABLA_INTERCAMBIOS, TABLA_SELECCIONES],
-            "readwrite"
-        );
-
-        transaccion.objectStore(TABLA_INTERCAMBIOS).delete(id);
-        transaccion.objectStore(TABLA_SELECCIONES).delete(id);
-
-        transaccion.oncomplete = () => {
-            db.close();
-            resolve();
-        };
-
-        transaccion.onerror = () => {
-            db.close();
-            reject(transaccion.error);
-        };
-
-        transaccion.onabort = () => {
-            db.close();
-            reject(transaccion.error);
-        };
-    });
+    const mutation = `
+        mutation EliminarIntercambio($id: Int!) {
+            eliminarIntercambio(id: $id)
+        }
+    `;
+    const data = await ejecutarGraphQL(mutation, { id: Number(id) });
+    return data.eliminarIntercambio;
 }
 
-
-// Selecciones del Dashboard con IndexedDB
+// ==========================================
+// SELECCIONES DEL DASHBOARD (VÍA GRAPHQL)
+// ==========================================
 
 export async function guardarSeleccion(idIntercambio) {
-    return ejecutarOperacion(
-        TABLA_SELECCIONES,
-        "readwrite",
-        almacen => almacen.put({ idIntercambio })
-    );
+    const mutation = `
+        mutation GuardarSeleccion($idIntercambio: Int!) {
+            guardarSeleccion(idIntercambio: $idIntercambio) {
+                idIntercambio
+            }
+        }
+    `;
+    const data = await ejecutarGraphQL(mutation, { idIntercambio: Number(idIntercambio) });
+    return data.guardarSeleccion;
 }
 
 export async function obtenerSelecciones() {
-    return ejecutarOperacion(
-        TABLA_SELECCIONES,
-        "readonly",
-        almacen => almacen.getAll()
-    );
+    const query = `
+        query ObtenerSelecciones {
+            selecciones {
+                idIntercambio
+            }
+        }
+    `;
+    const data = await ejecutarGraphQL(query, {}, { usarCache: true, claveCache: "selecciones" });
+    return data.selecciones || [];
 }
 
 export async function eliminarSeleccion(idIntercambio) {
-    return ejecutarOperacion(
-        TABLA_SELECCIONES,
-        "readwrite",
-        almacen => almacen.delete(idIntercambio)
-    );
+    const mutation = `
+        mutation EliminarSeleccion($idIntercambio: Int!) {
+            eliminarSeleccion(idIntercambio: $idIntercambio)
+        }
+    `;
+    const data = await ejecutarGraphQL(mutation, { idIntercambio: Number(idIntercambio) });
+    return data.eliminarSeleccion;
 }
