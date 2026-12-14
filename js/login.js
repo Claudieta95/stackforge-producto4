@@ -16,7 +16,7 @@ async function mostrarSesion() {
     const usuario = await obtenerUsuarioActivo();
 
     if (usuario) {
-        usuarioActivo.textContent = usuario.nombre;
+        usuarioActivo.textContent = `${usuario.nombre} (${usuario.rol})`;
         botonCerrar.hidden = false;
     } else {
         usuarioActivo.textContent = "-no login-";

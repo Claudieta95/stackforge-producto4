@@ -52,7 +52,7 @@ async function ejecutarGraphQL(query, variables = {}, { usarCache = false, clave
     const resultado = await respuesta.json();
 
     if (resultado.errors && resultado.errors.length > 0) {
-        throw new Error(resultado.errors.message);
+        throw new Error(resultado.errors[0].message);
     }
 
     if (usarCache) {
@@ -145,61 +145,50 @@ export async function eliminarUsuario(email) {
     `;
     await ejecutarGraphQL(mutation, { id: datosUsuario.usuario.id });
 
-    const activo = obtenerUsuarioActivoSync();
+const activo = await obtenerUsuarioActivo();
     if (activo && activo.email === emailNormalizado) {
         await cerrarSesion();
     }
 }
 
 export async function loguearUsuario(email, password) {
-    const emailNormalizado = email.trim().toLowerCase();
-
-    // Nota: Cuando Anna integre la mutación `login` con sesión en servidor,
-    // aquí se llamará directamente a esa mutación.
-    const query = `
-        query BuscarUsuarioLogin($email: String!) {
-            usuario(email: $email) {
+    const mutation = `
+        mutation Login($email: String!, $password: String!) {
+            login(email: $email, password: $password) {
                 id
                 nombre
                 email
+                rol
             }
         }
     `;
 
-    const data = await ejecutarGraphQL(query, { email: emailNormalizado });
-    const usuario = data.usuario;
-
-    if (usuario) {
-        const sesionUsuario = {
-            ...usuario,
-            rol: emailNormalizado === "admin@email.com" ? "admin" : "usuario"
-        };
-        sessionStorage.setItem("stackforge_sesion", JSON.stringify(sesionUsuario));
-        return sesionUsuario;
-    }
-
-    return null;
-}
-
-// Helper interno síncrono para comprobar sesión rápida
-function obtenerUsuarioActivoSync() {
-    try {
-        const raw = sessionStorage.getItem("stackforge_sesion");
-        return raw ? JSON.parse(raw) : null;
-    } catch {
-        return null;
-    }
+    const data = await ejecutarGraphQL(mutation, { email, password });
+    return data.login;
 }
 
 export async function obtenerUsuarioActivo() {
-    return obtenerUsuarioActivoSync();
+    const query = `
+        query SesionActual {
+            sesionActual {
+                id
+                nombre
+                email
+                rol
+            }
+        }
+    `;
+
+    const data = await ejecutarGraphQL(query);
+    return data.sesionActual;
 }
 
 export async function cerrarSesion() {
+    await ejecutarGraphQL(`mutation CerrarSesion { cerrarSesion }`);
     sessionStorage.removeItem("stackforge_sesion");
     sessionStorage.removeItem("stackforge_token");
-    invalidarCache();
 }
+
 
 // ==========================================
 // GESTIÓN DE INTERCAMBIOS (VÍA GRAPHQL)

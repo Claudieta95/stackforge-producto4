@@ -34,6 +34,12 @@ const usuarioSchema = new mongoose.Schema({
       validator: valor => valor.trim().length > 0,
       message: "La contraseña no puede estar vacía."
     }
+  },
+
+  rol: {
+    type: String,
+    enum: ["admin", "usuario"],
+    default: "usuario"
   }
 }, {
   collection: "usuarios",
