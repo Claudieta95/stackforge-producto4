@@ -318,16 +318,14 @@ export async function inicializarUsuariosEjemplo() {
 
   const usuariosEjemplo = [
     { nombre: "Administrador", email: "admin@email.com", rol: "admin" },
-    { nombre: "María", email: "maria@email.com" },
-    { nombre: "Laura", email: "laura@email.com" },
-    { nombre: "Carlos", email: "carlos@email.com" },
-    { nombre: "Pedro", email: "pedro@email.com" }
+    { nombre: "María", email: "maria@email.com", rol: "usuario" },
+    { nombre: "Laura", email: "laura@email.com", rol: "usuario" },
+    { nombre: "Carlos", email: "carlos@email.com", rol: "usuario" },
+    { nombre: "Pedro", email: "pedro@email.com", rol: "usuario" }
   ];
 
   for (const datos of usuariosEjemplo) {
-    const existe = await Usuario.exists({
-      email: datos.email
-    });
+    const existe = await Usuario.findOne({ email: datos.email });
 
     if (!existe) {
       try {
@@ -340,7 +338,10 @@ export async function inicializarUsuariosEjemplo() {
           throw error;
         }
       }
-    }
+    } else if (existe.rol !== datos.rol) {
+      existe.rol = datos.rol;
+      await existe.save();
+      }
   }
 
   console.log(
