@@ -37,7 +37,7 @@ app.use(session({
   proxy: true,
   cookie: {
     httpOnly: true,
-    secure: "auto",
+    secure: false,,
     sameSite: "lax",
     maxAge: 60 * 60 * 1000
   }
