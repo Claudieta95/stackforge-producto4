@@ -112,7 +112,7 @@ export const usuariosModulo = {
     login: async ({ email, password }, { req }) => {
       const usuario = await Usuario.findOne({
         email: email.trim().toLowerCase()
-        }).select("+password");
+      }).select("+password");
 
       if (!usuario || !(await bcrypt.compare(password, usuario.password))) {
         return null;
@@ -138,7 +138,7 @@ export const usuariosModulo = {
             return;
           }
           resolve();
-      
+        });
       });
 
       return datosPublicos(usuario);
