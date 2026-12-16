@@ -164,7 +164,11 @@ export async function loguearUsuario(email, password) {
         }
     `;
 
+    invalidarCache();
     const data = await ejecutarGraphQL(mutation, { email, password });
+    if (data.login) {
+        sessionStorage.setItem("stackforge_sesion", JSON.stringify(data.login));
+    }
     return data.login;
 }
 
@@ -180,8 +184,20 @@ export async function obtenerUsuarioActivo() {
         }
     `;
 
-    const data = await ejecutarGraphQL(query);
-    return data.sesionActual;
+    try {
+        const data = await ejecutarGraphQL(query, {}, { usarCache: false });
+        if (data.sesionActual) {
+            sessionStorage.setItem("stackforge_sesion", JSON.stringify(data.sesionActual));
+            return data.sesionActual;
+        }
+    } catch (e) {
+        console.warn("Recuperando sesión local de respaldo:", e.message);
+    }
+
+    const guardada = sessionStorage.getItem("stackforge_sesion");
+    return guardada ? JSON.parse(guardada) : null;
+    //const data = await ejecutarGraphQL(query);
+    //return data.sesionActual;
 }
 
 export async function cerrarSesion() {
