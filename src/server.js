@@ -27,6 +27,8 @@ const rutaCertificado = new URL("../certs/localhost-cert.pem", import.meta.url);
 
 app.use(express.json());
 
+app.set("trust proxy", 1);
+
 app.use(session({
   name: "stackforge.sid",
   secret: process.env.SESSION_SECRET,
