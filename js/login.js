@@ -43,10 +43,13 @@ formulario.addEventListener("submit", async function(evento) {
         if (usuario) {
             mensaje.textContent = "Inicio de sesión correcto.";
             mensaje.className = "mt-3 text-success";
+            usuarioActivo.textContent = usuario.nombre;
+            botonCerrar.hidden = false;
             formulario.reset();
         } else {
             mensaje.textContent = "Correo electrónico o contraseña incorrectos.";
             mensaje.className = "mt-3 text-danger";
+            await mostrarSesion();
         }
     } catch (error) {
         mensaje.textContent = error.message || "Error al iniciar sesión.";
