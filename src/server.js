@@ -37,7 +37,7 @@ app.use(session({
   proxy: true,
   cookie: {
     httpOnly: true,
-    secure: fs.existsSync(rutaClave),
+    secure: "auto",
     sameSite: "lax",
     maxAge: 60 * 60 * 1000
   }
