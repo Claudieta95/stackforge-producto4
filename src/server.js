@@ -80,7 +80,16 @@ app.use("/graphql", (req, res, next) => {
 app.all("/graphql", createHandler({
   schema,
   rootValue: root,
-  context: (request) => ({ req: request.raw })
+  // context: (request) => ({ req: request.raw })
+  context: (request) => {
+    const rawReq = request.raw;
+    const uidHeader = rawReq.headers["x-usuario-id"];
+    if (uidHeader) {
+      rawReq.session = rawReq.session || {};
+      rawReq.session.usuarioId = String(uidHeader);
+    }
+    return { req: rawReq }; 
+  }
 }));
 
 app.get("/api/estado", (req, res) => {
