@@ -131,6 +131,16 @@ export const usuariosModulo = {
 
       req.session.usuarioId = usuario._id.toString();
 
+      await new Promise((resolve, reject) => {
+        req.session.save((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      });
+
       return datosPublicos(usuario);
     },
 
