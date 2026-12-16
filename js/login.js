@@ -56,7 +56,7 @@ formulario.addEventListener("submit", async function(evento) {
         mensaje.className = "mt-3 text-danger";
     }
 
-    await mostrarSesion();
+    //await mostrarSesion();
 });
 
 // Cerrar la sesión
