@@ -138,7 +138,7 @@ export const usuariosModulo = {
             return;
           }
           resolve();
-        });
+      
       });
 
       return datosPublicos(usuario);

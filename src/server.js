@@ -33,7 +33,7 @@ app.use(session({
   name: "stackforge.sid",
   secret: process.env.SESSION_SECRET,
   resave: false,
-  saveUninitialized: false,
+  saveUninitialized: true,
   proxy: true,
   cookie: {     
     httpOnly: true,
