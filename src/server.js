@@ -35,9 +35,9 @@ app.use(session({
   resave: false,
   saveUninitialized: false,
   proxy: true,
-  cookie: {
+  cookie: {     
     httpOnly: true,
-    secure: false,,
+    secure: false,
     sameSite: "lax",
     maxAge: 60 * 60 * 1000
   }
