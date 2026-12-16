@@ -43,7 +43,7 @@ formulario.addEventListener("submit", async function(evento) {
         if (usuario) {
             mensaje.textContent = "Inicio de sesión correcto.";
             mensaje.className = "mt-3 text-success";
-            usuarioActivo.textContent = usuario.nombre;
+            usuarioActivo.textContent = `${usuario.nombre} (${usuario.rol})`;
             botonCerrar.hidden = false;
             formulario.reset();
         } else {
