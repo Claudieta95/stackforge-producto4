@@ -32,6 +32,12 @@ async function ejecutarGraphQL(query, variables = {}, { usarCache = false, clave
         "Content-Type": "application/json"
     };
 
+    const sesionGuardada = sessionStorage.getItem("stackforge_sesion");
+    if (sesionGuardada) {
+        const u = JSON.parse(sesionGuardada);
+        if (u?.id) headers["x-usuario-id"] = u.id;
+    }
+
     // Si existe token de autorización en sesión, se adjunta automáticamente
     const token = sessionStorage.getItem("stackforge_token");
     if (token) {

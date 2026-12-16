@@ -67,6 +67,15 @@ app.use("/graphql", (req, res, next) => {
   next();
 });
 
+// Middleware que vincula el usuario activo a req.session incluso detrás de proxies/graphql-http
+app.use("/graphql", (req, res, next) => {
+  const uidHeader = req.headers["x-usuario-id"];
+  if (uidHeader && req.session && !req.session.usuarioId) {
+    req.session.usuarioId = String(uidHeader);
+  }
+  next();
+});
+
 // Nota: Cuando Anna integre el middleware de sesión/roles, sustituirá o ampliará comprobarAdmin
 app.all("/graphql", createHandler({
   schema,
