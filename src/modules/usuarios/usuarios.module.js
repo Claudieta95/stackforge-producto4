@@ -307,6 +307,7 @@ export async function inicializarUsuariosEjemplo() {
   await Usuario.init();
 
   const usuariosEjemplo = [
+    { nombre: "Administrador", email: "admin@email.com", rol: "admin" },
     { nombre: "María", email: "maria@email.com" },
     { nombre: "Laura", email: "laura@email.com" },
     { nombre: "Carlos", email: "carlos@email.com" },

@@ -84,6 +84,7 @@ export async function obtenerUsuarios() {
                 id
                 nombre
                 email
+                rol
             }
         }
     `;
@@ -187,6 +188,7 @@ export async function cerrarSesion() {
     await ejecutarGraphQL(`mutation CerrarSesion { cerrarSesion }`);
     sessionStorage.removeItem("stackforge_sesion");
     sessionStorage.removeItem("stackforge_token");
+    invalidarCache();
 }
 
 
